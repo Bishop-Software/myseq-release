@@ -59,4 +59,4 @@ python build_installer.py <zip> <version> <output folder>
 
 ## License
 
-GPL-3.0. The licenses of both programs are in the download.
+GPL-3.0, for this repository and both programs. The license is in the download.

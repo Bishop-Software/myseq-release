@@ -46,6 +46,16 @@ class CombineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing.*patterns.ini"):
             self.combine(server={"MySEQ.server.exe": b"server"})
 
+    def test_same_license_is_included_once(self):
+        client = CLIENT | {"LICENSE.txt": b"GPL\r\n<https://gnu.org/new>\r\n"}
+        result = self.combine(client, SERVER | {"LICENSE": b"GPL <http://gnu.org/old>\n"})
+        self.assertIn("MySEQ/LICENSE.txt", result)
+        self.assertNotIn("MySEQ/LICENSE", result)
+
+    def test_different_licenses_are_both_kept(self):
+        result = self.combine(CLIENT | {"LICENSE.txt": b"GPL"}, SERVER | {"LICENSE": b"MIT"})
+        self.assertLessEqual({"MySEQ/LICENSE.txt", "MySEQ/LICENSE"}, result.keys())
+
     def test_same_name_in_other_case_fails(self):
         with self.assertRaisesRegex(ValueError, "twice"):
             self.combine(server=SERVER | {"CFG/zones.ini": b"x"})

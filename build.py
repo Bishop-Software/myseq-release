@@ -2,6 +2,7 @@
 
 Usage: build.py CLIENT_ZIP CLIENT_TAG SERVER_ZIP SERVER_TAG OUTPUT_ZIP
 """
+import re
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -27,6 +28,11 @@ def versions_text(client_tag, server_tag):
     )
 
 
+def license_words(data):
+    """The text without the differences between copies: line breaks and web addresses."""
+    return re.sub(rb"<https?://[^>]*>", b"", data).split()
+
+
 def combine(client_zip, client_tag, server_zip, server_tag, output):
     files = {}  # lower-case path (Windows ignores case) -> (entry, contents)
     for path, tag in ((client_zip, client_tag), (server_zip, server_tag)):
@@ -43,6 +49,11 @@ def combine(client_zip, client_tag, server_zip, server_tag, output):
                 if key in files or key == "versions.txt":
                     raise ValueError(f"file name appears twice: {entry.filename}")
                 files[key] = (entry, source.read(entry))
+
+    # Both programs come with the GPL: LICENSE.txt (client) and LICENSE (server)
+    if {"license", "license.txt"} <= files.keys():
+        if license_words(files["license"][1]) == license_words(files["license.txt"][1]):
+            del files["license"]
 
     missing = REQUIRED - files.keys()
     if not PATTERNS & files.keys():
