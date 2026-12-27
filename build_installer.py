@@ -2,7 +2,7 @@
 
 Usage: build_installer.py MYSEQ_ZIP VERSION OUTPUT_FOLDER [--test]
 
---test builds a separate app that installs without administrator rights.
+--test builds a separate app, so a test does not touch a real installation.
 """
 import shutil
 import struct

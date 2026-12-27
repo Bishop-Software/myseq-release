@@ -1,7 +1,13 @@
 # Installs, upgrades and removes MySEQ with a built installer, and checks what
 # happens to the user's files.
 # Usage: test_installer.ps1 <setup exe> <empty folder to install to>
-param([Parameter(Mandatory)] [string] $Setup, [Parameter(Mandatory)] [string] $Folder)
+# -RemovePrerequisites first uninstalls .NET 11 and Visual C++ from the whole
+# computer, to test that the installer puts them back. Only for a build machine.
+param(
+    [Parameter(Mandatory)] [string] $Setup,
+    [Parameter(Mandatory)] [string] $Folder,
+    [switch] $RemovePrerequisites
+)
 $ErrorActionPreference = 'Stop'
 
 function Assert-That([bool] $Condition, [string] $What) {
@@ -28,7 +34,22 @@ $bad = Join-Path $env:ProgramFiles 'MySEQ installer test'
 $code = Invoke-Setup $Setup "/DIR=`"$bad`""
 Assert-That ($code -ne 0 -and -not (Test-Path $bad)) 'Program Files is refused'
 
+if ($RemovePrerequisites) {
+    $names = 'Windows Desktop Runtime - 11\.', 'Visual C\+\+ .*X64 (Minimum|Additional) Runtime - 14\.'
+    Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+        Where-Object { $_.PSObject.Properties['WindowsInstaller'] -and $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match ($names -join '|') } |
+        ForEach-Object {
+            $code = (Start-Process msiexec "/x $($_.PSChildName) /qn /norestart IGNOREDEPENDENCIES=ALL" -Wait -PassThru).ExitCode
+            Write-Host "removed $($_.DisplayName): $code"
+        }
+}
+
 Install-MySEQ 'install'
+if ($RemovePrerequisites) {
+    $log = Get-Content "$Folder.install.log"
+    $log | Select-String 'Prerequisites needed|exit code' | Out-Host
+    Assert-That ([bool] ($log -match 'Prerequisites needed: \.NET 1, Visual C\+\+ 1')) 'both prerequisites were missing'
+}
 foreach ($file in 'MySEQ.exe', 'MySEQ.server.exe', 'myseqserver.ini', 'offsets.ini', 'VERSIONS.txt', 'cfg\Zones.ini', 'maps\default.txt', 'licenses') {
     Assert-That (Test-Path (Join-Path $Folder $file)) "$file is installed"
 }
@@ -45,6 +66,14 @@ if ($admin) {
     Assert-That (-not $server.HasExited) 'the server starts'
 }
 
+# Without them, Setup cannot close the server, so it has to stop. An exe that is
+# open without write sharing looks the same as a running one.
+if (-not $admin) {
+    $lock = [IO.File]::Open((Join-Path $Folder 'MySEQ.server.exe'), 'Open', 'Read', 'Read')
+    try { $code = Invoke-Setup $Setup "/DIR=`"$Folder`"" } finally { $lock.Dispose() }
+    Assert-That ($code -ne 0) 'an upgrade stops while the server is running'
+}
+
 # An upgrade keeps what the user changed and replaces the rest
 foreach ($file in 'myseqserver.ini', 'offsets.ini', 'cfg\Zones.ini', 'config.ini') {
     Set-Content (Join-Path $Folder $file) 'edited'
@@ -59,6 +88,7 @@ $hash = (Get-FileHash $old).Hash.ToLower()
 (Get-Content $record) -replace '^(cfg\\Classes\.txt)=.*', "`$1=$hash" | Set-Content $record
 
 Install-MySEQ 'upgrade'
+Assert-That ([bool] ((Get-Content "$Folder.upgrade.log") -match 'Prerequisites needed: \.NET 0, Visual C\+\+ 0')) 'the prerequisites are found'
 if ($admin) { Assert-That $server.HasExited 'the upgrade closes the server' }
 foreach ($file in 'myseqserver.ini', 'cfg\Zones.ini', 'config.ini', 'offsets.ini.bak') {
     Assert-That ((Get-Text $file).Trim() -eq 'edited') "$file has the user's text"

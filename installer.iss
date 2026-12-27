@@ -2,7 +2,7 @@
 ;   Version    the release tag, such as 2026-12-26
 ;   Source     the extracted MySEQ folder from the zip
 ;   VCMinor    the oldest Visual C++ 14.x runtime that the server can use
-; TestBuild makes a separate app that installs without administrator rights.
+; TestBuild makes a separate app, so a test does not touch a real installation.
 #if !defined(Version) || !defined(Source) || !defined(VCMinor)
   #error Use build_installer.py to build the installer
 #endif
@@ -16,18 +16,19 @@
 [Setup]
 #ifdef TestBuild
 AppId=MySEQ-installer-test
-PrivilegesRequired=lowest
 #else
 AppId={{6F0B6A52-3C1D-4E0B-9C55-7D1E6B0C4A11}
-PrivilegesRequired=admin
 #endif
 AppName={#AppName}
 AppVersion={#Version}
 AppVerName={#AppName} {#Version}
 AppPublisher=Bishop Software
 AppPublisherURL=https://github.com/Bishop-Software/myseq-release
-; Both programs save their settings next to the exe, so not Program Files
-DefaultDirName={sd}\MySEQ
+; The server saves its settings next to the exe, so the folder has to be
+; writable. Not {userappdata}\MySEQ: the client keeps its own config.ini there.
+DefaultDirName={localappdata}\Programs\{#AppName}
+; Only the prerequisites need administrator rights, and they ask for them
+PrivilegesRequired=lowest
 DisableDirPage=no
 ; Installing over a folder from the zip is fine
 DirExistsWarning=no
@@ -39,19 +40,12 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 WizardStyle=modern
-; Closing the server's window only hides it, so it has to be forced
+; This closes the client. See ServerIsClosed for the server.
 CloseApplications=force
 RestartApplications=no
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
-
-[Dirs]
-#ifdef TestBuild
-Name: "{app}"
-#else
-Name: "{app}"; Permissions: users-modify
-#endif
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "\myseqserver.ini,\offsets.ini,\cfg,\maps"; Flags: ignoreversion recursesubdirs
@@ -66,6 +60,8 @@ Source: "{#Source}\maps\*"; DestDir: "{app}\maps"; Flags: ignoreversion recurses
 [Icons]
 Name: "{group}\MySEQ"; Filename: "{app}\MySEQ.exe"
 Name: "{group}\MySEQ server"; Filename: "{app}\MySEQ.server.exe"
+; AppData is hidden, and users add maps and edit myseqserver.ini
+Name: "{group}\MySEQ folder"; Filename: "{app}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\MySEQ.exe"; Tasks: desktopicon
 Name: "{autodesktop}\{#AppName} server"; Filename: "{app}\MySEQ.server.exe"; Tasks: desktopicon
 
@@ -123,6 +119,39 @@ begin
   SetIniString('SHA256', RecordKey, GetSHA256OfFile(CurrentFile), RecordFile);
 end;
 
+{ --- Running server ---
+  The server runs as administrator, so Setup cannot close it unless it does
+  too. Windows does not allow writing to the exe of a running program. }
+
+function ServerIsRunning: Boolean;
+var
+  FileName: String;
+  Stream: TFileStream;
+begin
+  Result := False;
+  FileName := ExpandConstant('{app}\MySEQ.server.exe');
+  if FileExists(FileName) then
+    try
+      Stream := TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone);
+      Stream.Free;
+    except
+      Result := True;
+    end;
+end;
+
+function ServerIsClosed: Boolean;
+begin
+  Result := True;
+  while Result and not IsAdmin and ServerIsRunning do
+    Result := SuppressibleMsgBox('The MySEQ server is running. Choose Exit in its window or in the menu of its icon in the notification area, then choose Retry.' + #13#10#13#10 +
+      'Closing its window only hides it.', mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := ServerIsClosed;
+end;
+
 { --- Prerequisites --- }
 
 function HasDotNet: Boolean;
@@ -159,7 +188,8 @@ var
 begin
   Result := '';
   ProgressPage.SetText('Installing ' + Name + '...', 'This can take a few minutes.');
-  if not Exec(ExpandConstant('{tmp}\') + FileName, '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code) then
+  { runas makes Windows ask for administrator rights }
+  if not ShellExec('runas', ExpandConstant('{tmp}\') + FileName, '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code) then
     Result := Name + ' could not be started: ' + SysErrorMessage(Code)
   else if (Code = 3010) or (Code = 1641) then
     NeedsRestart := True
@@ -174,6 +204,11 @@ var
   NeedDotNet, NeedVC: Boolean;
 begin
   Result := '';
+  if not ServerIsClosed then begin
+    Result := 'The MySEQ server is still running.';
+    Exit;
+  end;
+
   NeedDotNet := not HasDotNet;
   NeedVC := not HasVC;
   Log(Format('Prerequisites needed: .NET %d, Visual C++ %d', [Ord(NeedDotNet), Ord(NeedVC)]));
@@ -248,8 +283,8 @@ begin
   Result := True;
   if (CurPageID = wpSelectDir) and
     (IsIn(WizardDirValue, ExpandConstant('{commonpf32}')) or IsIn(WizardDirValue, ExpandConstant('{commonpf64}'))) then begin
-    SuppressibleMsgBox('MySEQ saves its settings in its own folder, which does not work in Program Files. Choose another folder, such as ' +
-      ExpandConstant('{sd}\MySEQ') + '.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('The MySEQ server saves its settings in this folder, which does not work in Program Files. Choose another folder, such as ' +
+      ExpandConstant('{localappdata}\Programs\MySEQ') + '.', mbError, MB_OK, IDOK);
     Result := False;
   end;
 end;
