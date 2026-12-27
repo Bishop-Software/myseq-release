@@ -42,12 +42,10 @@ if ($RemovePrerequisites) {
             $code = (Start-Process msiexec "/x $($_.PSChildName) /qn /norestart IGNOREDEPENDENCIES=ALL" -Wait -PassThru).ExitCode
             Write-Host "removed $($_.DisplayName): $code"
         }
-    # Shows why, if the installer does not see that Visual C++ is gone
-    Get-ChildItem "$env:windir\System32\*" -Include 'msvcp140.dll', 'vcruntime140*.dll' |
-        ForEach-Object { Write-Host "still there: $($_.Name) $($_.VersionInfo.FileVersion)" }
-    foreach ($key in 'SOFTWARE', 'SOFTWARE\WOW6432Node') {
-        $vc = Get-ItemProperty "HKLM:\$key\Microsoft\VisualStudio\14.0\VC\Runtimes\X64" -ErrorAction Ignore
-        Write-Host "$key lists Visual C++: $($vc.Version)"
+    # Visual Studio on the build machine keeps these files in place
+    foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+        $path = "$env:windir\System32\$dll"
+        if (Test-Path $path) { Rename-Item $path "$dll.removed" }
     }
 }
 
@@ -56,6 +54,9 @@ if ($RemovePrerequisites) {
     $log = Get-Content "$Folder.install.log"
     $log | Select-String 'Prerequisites needed|exit code' | Out-Host
     Assert-That ([bool] ($log -match 'Prerequisites needed: \.NET 1, Visual C\+\+ 1')) 'both prerequisites were missing'
+    foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+        Assert-That (Test-Path "$env:windir\System32\$dll") "$dll is installed"
+    }
 }
 foreach ($file in 'MySEQ.exe', 'MySEQ.server.exe', 'myseqserver.ini', 'offsets.ini', 'VERSIONS.txt', 'cfg\Zones.ini', 'maps\default.txt', 'licenses') {
     Assert-That (Test-Path (Join-Path $Folder $file)) "$file is installed"

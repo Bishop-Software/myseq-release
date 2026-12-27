@@ -167,8 +167,7 @@ begin
         Result := True;
 end;
 
-{ Checks the files that the server loads. The registry can still list a runtime
-  whose files are gone. }
+{ Checks the files that the server loads }
 function HasVC: Boolean;
 var
   Names: TArrayOfString;
