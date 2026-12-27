@@ -15,9 +15,12 @@ SERVER_REPO = "https://github.com/Bishop-Software/myseqserver"
 # upgrade. Server 3.0.3 and older still include them.
 LEFT_OUT = {"config.ini", "myseqserver.ini"}
 
-REQUIRED = {"myseq.exe", "myseq.server.exe"}
-# The Offset Finder's patterns. Server 3.1.0 and older use the second name.
-PATTERNS = {"patterns.ini", "offsets.ini"}
+# Each file with the name it had up to client 3.0.0 and server 3.1.0
+REQUIRED = {
+    "client.exe": "myseq.exe",
+    "server.exe": "myseq.server.exe",
+    "patterns.ini": "offsets.ini",  # what the server's Offset Finder searches for
+}
 
 
 def versions_text(client_tag, server_tag):
@@ -55,11 +58,9 @@ def combine(client_zip, client_tag, server_zip, server_tag, output):
         if license_words(files["license"][1]) == license_words(files["license.txt"][1]):
             del files["license"]
 
-    missing = REQUIRED - files.keys()
-    if not PATTERNS & files.keys():
-        missing.add("patterns.ini")
+    missing = [new for new, old in REQUIRED.items() if new not in files and old not in files]
     if missing:
-        raise ValueError(f"missing from the downloads: {', '.join(sorted(missing))}")
+        raise ValueError(f"missing from the downloads: {', '.join(missing)}")
 
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:

@@ -65,9 +65,12 @@ if ($RemovePrerequisites) {
         Assert-That (Test-Path "$env:windir\System32\$dll") "$dll is installed"
     }
 }
-# Server 3.1.0 and older call it offsets.ini
-$patterns = if (Test-Path (Join-Path $Folder 'patterns.ini')) { 'patterns.ini' } else { 'offsets.ini' }
-foreach ($file in 'MySEQ.exe', 'MySEQ.server.exe', $patterns, 'VERSIONS.txt', 'cfg\Zones.ini', 'maps\default.txt', 'licenses') {
+# The second names are those up to client 3.0.0 and server 3.1.0
+function Get-Name([string] $New, [string] $Old) { if (Test-Path (Join-Path $Folder $New)) { $New } else { $Old } }
+$clientExe = Get-Name 'client.exe' 'MySEQ.exe'
+$serverExe = Get-Name 'server.exe' 'MySEQ.server.exe'
+$patterns = Get-Name 'patterns.ini' 'offsets.ini'
+foreach ($file in $clientExe, $serverExe, $patterns, 'VERSIONS.txt', 'cfg\Zones.ini', 'maps\default.txt', 'licenses') {
     Assert-That (Test-Path (Join-Path $Folder $file)) "$file is installed"
 }
 Assert-That (-not (Test-Path (Join-Path $Folder 'myseqserver.ini'))) 'myseqserver.ini is left for the server to create'
@@ -79,7 +82,7 @@ if ($admin) {
     $dotnet = Get-ChildItem "$env:ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.App" -Filter '11.*' -ErrorAction Ignore
     Assert-That ([bool] $dotnet) '.NET 11 Desktop Runtime is there'
     # The upgrade has to close a running server
-    $server = Start-Process (Join-Path $Folder 'MySEQ.server.exe') -PassThru
+    $server = Start-Process (Join-Path $Folder $serverExe) -PassThru
     Start-Sleep 5
     Assert-That (-not $server.HasExited) 'the server starts'
 }
@@ -87,7 +90,7 @@ if ($admin) {
 # Without them, Setup cannot close the server, so it has to stop. An exe that is
 # open without write sharing looks the same as a running one.
 if (-not $admin) {
-    $lock = [IO.File]::Open((Join-Path $Folder 'MySEQ.server.exe'), 'Open', 'Read', 'Read')
+    $lock = [IO.File]::Open((Join-Path $Folder $serverExe), 'Open', 'Read', 'Read')
     try { $code = Invoke-Setup $Setup "/DIR=`"$Folder`"" } finally { $lock.Dispose() }
     Assert-That ($code -ne 0) 'an upgrade stops while the server is running'
 }
@@ -105,7 +108,14 @@ $record = Join-Path $Folder 'installed.ini'
 $hash = (Get-FileHash $old).Hash.ToLower()
 (Get-Content $record) -replace '^(cfg\\Classes\.txt)=.*', "`$1=$hash" | Set-Content $record
 
+# Programs from before they were renamed
+$oldExes = @('MySEQ.exe', 'MySEQ.server.exe' | Where-Object { $_ -notin $clientExe, $serverExe })
+foreach ($file in $oldExes) { Set-Content (Join-Path $Folder $file) 'old program' }
+
 Install-MySEQ 'upgrade'
+foreach ($file in $oldExes) {
+    Assert-That (-not (Test-Path (Join-Path $Folder $file))) "the old $file is removed"
+}
 Assert-That ([bool] ((Get-Content "$Folder.upgrade.log") -match 'Prerequisites needed: \.NET 0, Visual C\+\+ 0')) 'the prerequisites are found'
 if ($admin) { Assert-That $server.HasExited 'the upgrade closes the server' }
 foreach ($file in 'myseqserver.ini', 'cfg\Zones.ini', 'config.ini', "$patterns.bak") {
@@ -117,7 +127,9 @@ Assert-That (Test-Path (Join-Path $Folder 'cfg\Races.txt')) 'a missing cfg file 
 
 $code = Invoke-Setup (Join-Path $Folder 'unins000.exe') @()
 Assert-That ($code -eq 0) 'uninstall succeeds'
-Assert-That (-not (Test-Path (Join-Path $Folder 'MySEQ.exe'))) 'the programs are removed'
+foreach ($file in $clientExe, $serverExe) {
+    Assert-That (-not (Test-Path (Join-Path $Folder $file))) "$file is removed"
+}
 foreach ($file in 'myseqserver.ini', 'cfg\Zones.ini', 'config.ini') {
     Assert-That ((Get-Text $file).Trim() -eq 'edited') "$file is still there after uninstalling"
 }

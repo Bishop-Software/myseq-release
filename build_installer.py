@@ -29,7 +29,10 @@ def main(myseq_zip, version, output, *options):
         with zipfile.ZipFile(myseq_zip) as z:
             z.extractall(folder)
         source = Path(folder) / "MySEQ"
-        major, minor = linker_version(source / "MySEQ.server.exe")
+        server = source / "server.exe"
+        if not server.exists():
+            server = source / "MySEQ.server.exe"  # up to server 3.1.0
+        major, minor = linker_version(server)
         if major != 14:
             raise ValueError(f"the server needs Visual C++ {major}, not 14")
         subprocess.run(

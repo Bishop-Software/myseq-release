@@ -13,7 +13,19 @@
   #define AppName "MySEQ"
 #endif
 
-; Server 3.1.0 and older call it offsets.ini
+; The names up to client 3.0.0 and server 3.1.0
+#define OldClient "MySEQ.exe"
+#define OldServer "MySEQ.server.exe"
+#if FileExists(Source + "\client.exe")
+  #define Client "client.exe"
+#else
+  #define Client OldClient
+#endif
+#if FileExists(Source + "\server.exe")
+  #define Server "server.exe"
+#else
+  #define Server OldServer
+#endif
 #if FileExists(Source + "\patterns.ini")
   #define Patterns "patterns.ini"
 #else
@@ -41,7 +53,7 @@ DisableDirPage=no
 DirExistsWarning=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-UninstallDisplayIcon={app}\MySEQ.exe
+UninstallDisplayIcon={app}\{#Client}
 OutputBaseFilename=MySEQ-Setup-{#Version}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -62,18 +74,27 @@ Source: "{#Source}\{#Patterns}"; DestDir: "{app}"; Flags: ignoreversion; BeforeI
 Source: "{#Source}\cfg\*"; DestDir: "{app}\cfg"; Flags: ignoreversion recursesubdirs uninsneveruninstall; Check: NotEdited; AfterInstall: RememberFile
 Source: "{#Source}\maps\*"; DestDir: "{app}\maps"; Flags: ignoreversion recursesubdirs uninsneveruninstall; Check: NotEdited; AfterInstall: RememberFile
 
+[InstallDelete]
+; Old shortcuts would start the old version
+#if Client != OldClient
+Type: files; Name: "{app}\{#OldClient}"
+#endif
+#if Server != OldServer
+Type: files; Name: "{app}\{#OldServer}"
+#endif
+
 [Icons]
-Name: "{group}\MySEQ"; Filename: "{app}\MySEQ.exe"
-Name: "{group}\MySEQ server"; Filename: "{app}\MySEQ.server.exe"
+Name: "{group}\MySEQ"; Filename: "{app}\{#Client}"
+Name: "{group}\MySEQ server"; Filename: "{app}\{#Server}"
 ; AppData is hidden, and users add maps and edit myseqserver.ini
 Name: "{group}\MySEQ folder"; Filename: "{app}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\MySEQ.exe"; Tasks: desktopicon
-Name: "{autodesktop}\{#AppName} server"; Filename: "{app}\MySEQ.server.exe"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#Client}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName} server"; Filename: "{app}\{#Server}"; Tasks: desktopicon
 
 [Run]
 ; shellexec lets Windows ask for the administrator rights that the server needs
-Filename: "{app}\MySEQ.server.exe"; Description: "Start the MySEQ server"; Flags: postinstall nowait skipifsilent shellexec unchecked
-Filename: "{app}\MySEQ.exe"; Description: "Start MySEQ"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\{#Server}"; Description: "Start the MySEQ server"; Flags: postinstall nowait skipifsilent shellexec unchecked
+Filename: "{app}\{#Client}"; Description: "Start MySEQ"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]
 const
@@ -128,13 +149,11 @@ end;
   The server runs as administrator, so Setup cannot close it unless it does
   too. Windows does not allow writing to the exe of a running program. }
 
-function ServerIsRunning: Boolean;
+function IsRunning(FileName: String): Boolean;
 var
-  FileName: String;
   Stream: TFileStream;
 begin
   Result := False;
-  FileName := ExpandConstant('{app}\MySEQ.server.exe');
   if FileExists(FileName) then
     try
       Stream := TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone);
@@ -142,6 +161,11 @@ begin
     except
       Result := True;
     end;
+end;
+
+function ServerIsRunning: Boolean;
+begin
+  Result := IsRunning(ExpandConstant('{app}\{#Server}')) or IsRunning(ExpandConstant('{app}\{#OldServer}'));
 end;
 
 function ServerIsClosed: Boolean;

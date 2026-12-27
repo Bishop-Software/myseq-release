@@ -5,8 +5,8 @@ from pathlib import Path
 
 import build
 
-CLIENT = {"MySEQ.exe": b"client", "cfg/Zones.ini": b"zones"}
-SERVER = {"MySEQ.server.exe": b"server", "patterns.ini": b"a"}
+CLIENT = {"client.exe": b"client", "cfg/Zones.ini": b"zones"}
+SERVER = {"server.exe": b"server", "patterns.ini": b"a"}
 
 
 class CombineTest(unittest.TestCase):
@@ -38,13 +38,14 @@ class CombineTest(unittest.TestCase):
         for name in ("config.ini", "myseqserver.ini"):
             self.assertNotIn(f"MySEQ/{name}", self.combine(server=SERVER | {name: b"x"}))
 
-    def test_old_name_of_the_patterns_file(self):
-        result = self.combine(server={"MySEQ.server.exe": b"server", "offsets.ini": b"a"})
-        self.assertEqual(result["MySEQ/offsets.ini"], b"a")
+    def test_old_file_names(self):
+        old = {"MySEQ.server.exe": b"server", "offsets.ini": b"a"}
+        result = self.combine({"MySEQ.exe": b"client"}, old)
+        self.assertLessEqual({"MySEQ/MySEQ.exe", "MySEQ/MySEQ.server.exe", "MySEQ/offsets.ini"}, result.keys())
 
     def test_missing_patterns_fail(self):
         with self.assertRaisesRegex(ValueError, "missing.*patterns.ini"):
-            self.combine(server={"MySEQ.server.exe": b"server"})
+            self.combine(server={"server.exe": b"server"})
 
     def test_same_license_is_included_once(self):
         client = CLIENT | {"LICENSE.txt": b"GPL\r\n<https://gnu.org/new>\r\n"}
@@ -61,7 +62,7 @@ class CombineTest(unittest.TestCase):
             self.combine(server=SERVER | {"CFG/zones.ini": b"x"})
 
     def test_missing_program_fails(self):
-        with self.assertRaisesRegex(ValueError, "missing.*myseq.exe"):
+        with self.assertRaisesRegex(ValueError, "missing.*client.exe"):
             self.combine(client={"cfg/Zones.ini": b"zones"})
 
     def test_wrong_version_fails(self):

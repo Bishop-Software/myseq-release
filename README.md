@@ -35,11 +35,12 @@ Exit the server first. Closing its window only hides it: choose **Exit** in the 
 - keeps `myseqserver.ini`. After an EverQuest patch, run both scans in the server's **Offset Finder** to update it.
 - replaces `patterns.ini`, the patterns that the Offset Finder searches for. If you edited it, your version is saved as `patterns.ini.bak`. With server 3.1.0 and older, this file is called `offsets.ini`.
 - updates the files in `cfg` and `maps/default.txt`, except those you edited. If your folder came from the zip, it keeps all of them the first time, because it cannot tell which ones you edited. To get the new version of a file, delete yours and run the installer again.
+- removes `MySEQ.exe` and `MySEQ.server.exe` if the new version has `client.exe` and `server.exe` instead.
 - does not touch your settings, filters, timers and other maps.
 
 Uninstalling leaves your settings, `myseqserver.ini`, `cfg` and `maps` in the folder.
 
-**With the zip:** close both programs first. Extracting over an old folder replaces the files in the download, including `patterns.ini` (or `offsets.ini`), `maps/default.txt` and the files in `cfg`. Back up any of these that you edited. Your `myseqserver.ini`, settings, filters, timers and other maps are kept.
+**With the zip:** close both programs first. If the old folder has `MySEQ.exe` and `MySEQ.server.exe`, and the new version has `client.exe` and `server.exe`, delete the old ones and change your shortcuts. Extracting over an old folder replaces the files in the download, including `patterns.ini` (or `offsets.ini`), `maps/default.txt` and the files in `cfg`. Back up any of these that you edited. Your `myseqserver.ini`, settings, filters, timers and other maps are kept.
 
 ## Make a release
 
