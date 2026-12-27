@@ -14,9 +14,10 @@ You need 64-bit Windows 10 or 11.
 1. Download `MySEQ-Setup-<date>.exe` from [Releases](https://github.com/Bishop-Software/myseq-release/releases) and run it. It is not signed, so Windows may warn about it: choose **More info > Run anyway**.
 2. Follow the wizard. If the .NET 11 Desktop Runtime or the Visual C++ Redistributable is missing, it downloads and installs it from Microsoft. Windows asks for administrator rights only for these.
 3. Start EverQuest, then start **MySEQ server** from the Start menu. It asks for administrator rights, which it needs to read the game's memory.
-4. Start **MySEQ** and choose **File > Connect**.
+4. The first time, the server opens its **Offset Finder**. Run **Scan Primary** and **Scan Secondary** to find where the game keeps its data. The client gets no game data until both are done.
+5. Start **MySEQ** and choose **File > Connect**.
 
-The default folder is `%LOCALAPPDATA%\Programs\MySEQ`, for your Windows account only. To open it, choose **MySEQ folder** in the Start menu. You can choose another folder, but not `Program Files`, because the server saves its settings in its own folder. `VERSIONS.txt` in the folder lists the client and server versions.
+The default folder is `%LOCALAPPDATA%\Programs\MySEQ`, for your Windows account only. To open it, choose **MySEQ folder** in the Start menu. You can choose another folder, but not `Program Files`, because the server saves `myseqserver.ini` in its own folder. `VERSIONS.txt` in the folder lists the client and server versions.
 
 ### Install from the zip
 
@@ -31,14 +32,14 @@ Then download `MySEQ-<date>.zip`. To avoid warnings about the programs, right-cl
 
 Exit the server first. Closing its window only hides it: choose **Exit** in the window or in the menu of its icon in the notification area. Then run the new installer and choose the folder that MySEQ is in, such as `C:\MySEQ` if you used the zip. It closes the client if it is running, and:
 
-- keeps `myseqserver.ini`. After an EverQuest patch, run the server's **Offset Finder** to update it.
-- replaces `offsets.ini`. If you edited it, your version is saved as `offsets.ini.bak`.
+- keeps `myseqserver.ini`. After an EverQuest patch, run both scans in the server's **Offset Finder** to update it.
+- replaces `patterns.ini`, the patterns that the Offset Finder searches for. If you edited it, your version is saved as `patterns.ini.bak`. With server 3.1.0 and older, this file is called `offsets.ini`.
 - updates the files in `cfg` and `maps/default.txt`, except those you edited. If your folder came from the zip, it keeps all of them the first time, because it cannot tell which ones you edited. To get the new version of a file, delete yours and run the installer again.
-- does not touch your `config.ini`, filters, timers and other maps.
+- does not touch your settings, filters, timers and other maps.
 
 Uninstalling leaves your settings, `myseqserver.ini`, `cfg` and `maps` in the folder.
 
-**With the zip:** close both programs first. Extracting over an old folder replaces the files in the download, including `myseqserver.ini`, `offsets.ini`, `maps/default.txt` and the files in `cfg`. Back up any of these that you edited. Your `config.ini`, filters, timers and other maps are kept.
+**With the zip:** close both programs first. Extracting over an old folder replaces the files in the download, including `patterns.ini` (or `offsets.ini`), `maps/default.txt` and the files in `cfg`. Back up any of these that you edited. Your `myseqserver.ini`, settings, filters, timers and other maps are kept.
 
 ## Make a release
 

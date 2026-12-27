@@ -13,6 +13,13 @@
   #define AppName "MySEQ"
 #endif
 
+; Server 3.1.0 and older call it offsets.ini
+#if FileExists(Source + "\patterns.ini")
+  #define Patterns "patterns.ini"
+#else
+  #define Patterns "offsets.ini"
+#endif
+
 [Setup]
 #ifdef TestBuild
 AppId=MySEQ-installer-test
@@ -24,7 +31,7 @@ AppVersion={#Version}
 AppVerName={#AppName} {#Version}
 AppPublisher=Bishop Software
 AppPublisherURL=https://github.com/Bishop-Software/myseq-release
-; The server saves its settings next to the exe, so the folder has to be
+; The server saves myseqserver.ini next to the exe, so the folder has to be
 ; writable. Not {userappdata}\MySEQ: the client keeps its own config.ini there.
 DefaultDirName={localappdata}\Programs\{#AppName}
 ; Only the prerequisites need administrator rights, and they ask for them
@@ -48,11 +55,9 @@ RestartApplications=no
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
-Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "\myseqserver.ini,\offsets.ini,\cfg,\maps"; Flags: ignoreversion recursesubdirs
-; The Offset Finder writes to this file, so never replace it
-Source: "{#Source}\myseqserver.ini"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "\patterns.ini,\offsets.ini,\cfg,\maps"; Flags: ignoreversion recursesubdirs
 ; New patterns have to reach everyone, but keep a copy of an edited file
-Source: "{#Source}\offsets.ini"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: BackUpIfEdited; AfterInstall: RememberFile
+Source: "{#Source}\{#Patterns}"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: BackUpIfEdited; AfterInstall: RememberFile
 ; Replaced only if the user has not edited them
 Source: "{#Source}\cfg\*"; DestDir: "{app}\cfg"; Flags: ignoreversion recursesubdirs uninsneveruninstall; Check: NotEdited; AfterInstall: RememberFile
 Source: "{#Source}\maps\*"; DestDir: "{app}\maps"; Flags: ignoreversion recursesubdirs uninsneveruninstall; Check: NotEdited; AfterInstall: RememberFile
@@ -285,7 +290,7 @@ begin
   Result := True;
   if (CurPageID = wpSelectDir) and
     (IsIn(WizardDirValue, ExpandConstant('{commonpf32}')) or IsIn(WizardDirValue, ExpandConstant('{commonpf64}'))) then begin
-    SuppressibleMsgBox('The MySEQ server saves its settings in this folder, which does not work in Program Files. Choose another folder, such as ' +
+    SuppressibleMsgBox('The MySEQ server saves its offsets in this folder, which does not work in Program Files. Choose another folder, such as ' +
       ExpandConstant('{localappdata}\Programs\MySEQ') + '.', mbError, MB_OK, IDOK);
     Result := False;
   end;

@@ -6,7 +6,7 @@ from pathlib import Path
 import build
 
 CLIENT = {"MySEQ.exe": b"client", "cfg/Zones.ini": b"zones"}
-SERVER = {"MySEQ.server.exe": b"server", "myseqserver.ini": b"a", "offsets.ini": b"b"}
+SERVER = {"MySEQ.server.exe": b"server", "patterns.ini": b"a"}
 
 
 class CombineTest(unittest.TestCase):
@@ -34,8 +34,17 @@ class CombineTest(unittest.TestCase):
         self.assertIn("client v1.0.0", versions)
         self.assertIn("server v2.0.0", versions)
 
-    def test_config_ini_is_left_out(self):
-        self.assertNotIn("MySEQ/config.ini", self.combine(server=SERVER | {"config.ini": b"x"}))
+    def test_user_files_are_left_out(self):
+        for name in ("config.ini", "myseqserver.ini"):
+            self.assertNotIn(f"MySEQ/{name}", self.combine(server=SERVER | {name: b"x"}))
+
+    def test_old_name_of_the_patterns_file(self):
+        result = self.combine(server={"MySEQ.server.exe": b"server", "offsets.ini": b"a"})
+        self.assertEqual(result["MySEQ/offsets.ini"], b"a")
+
+    def test_missing_patterns_fail(self):
+        with self.assertRaisesRegex(ValueError, "missing.*patterns.ini"):
+            self.combine(server={"MySEQ.server.exe": b"server"})
 
     def test_same_name_in_other_case_fails(self):
         with self.assertRaisesRegex(ValueError, "twice"):

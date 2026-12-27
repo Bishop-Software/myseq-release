@@ -65,10 +65,13 @@ if ($RemovePrerequisites) {
         Assert-That (Test-Path "$env:windir\System32\$dll") "$dll is installed"
     }
 }
-foreach ($file in 'MySEQ.exe', 'MySEQ.server.exe', 'myseqserver.ini', 'offsets.ini', 'VERSIONS.txt', 'cfg\Zones.ini', 'maps\default.txt', 'licenses') {
+# Server 3.1.0 and older call it offsets.ini
+$patterns = if (Test-Path (Join-Path $Folder 'patterns.ini')) { 'patterns.ini' } else { 'offsets.ini' }
+foreach ($file in 'MySEQ.exe', 'MySEQ.server.exe', $patterns, 'VERSIONS.txt', 'cfg\Zones.ini', 'maps\default.txt', 'licenses') {
     Assert-That (Test-Path (Join-Path $Folder $file)) "$file is installed"
 }
-$offsets = Get-Text 'offsets.ini'
+Assert-That (-not (Test-Path (Join-Path $Folder 'myseqserver.ini'))) 'myseqserver.ini is left for the server to create'
+$patternsText = Get-Text $patterns
 
 # With administrator rights, also check the parts that need them
 $admin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
@@ -90,7 +93,7 @@ if (-not $admin) {
 }
 
 # An upgrade keeps what the user changed and replaces the rest
-foreach ($file in 'myseqserver.ini', 'offsets.ini', 'cfg\Zones.ini', 'config.ini') {
+foreach ($file in 'myseqserver.ini', $patterns, 'cfg\Zones.ini', 'config.ini') {
     Set-Content (Join-Path $Folder $file) 'edited'
 }
 Remove-Item (Join-Path $Folder 'cfg\Races.txt')
@@ -105,10 +108,10 @@ $hash = (Get-FileHash $old).Hash.ToLower()
 Install-MySEQ 'upgrade'
 Assert-That ([bool] ((Get-Content "$Folder.upgrade.log") -match 'Prerequisites needed: \.NET 0, Visual C\+\+ 0')) 'the prerequisites are found'
 if ($admin) { Assert-That $server.HasExited 'the upgrade closes the server' }
-foreach ($file in 'myseqserver.ini', 'cfg\Zones.ini', 'config.ini', 'offsets.ini.bak') {
+foreach ($file in 'myseqserver.ini', 'cfg\Zones.ini', 'config.ini', "$patterns.bak") {
     Assert-That ((Get-Text $file).Trim() -eq 'edited') "$file has the user's text"
 }
-Assert-That ((Get-Text 'offsets.ini') -eq $offsets) 'offsets.ini is replaced'
+Assert-That ((Get-Text $patterns) -eq $patternsText) "$patterns is replaced"
 Assert-That ((Get-Text 'cfg\Classes.txt') -eq $classes) 'an unedited cfg file is updated'
 Assert-That (Test-Path (Join-Path $Folder 'cfg\Races.txt')) 'a missing cfg file is restored'
 

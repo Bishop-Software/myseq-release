@@ -10,11 +10,13 @@ FOLDER = "MySEQ"
 CLIENT_REPO = "https://github.com/Bishop-Software/myseqclient"
 SERVER_REPO = "https://github.com/Bishop-Software/myseqserver"
 
-# The user's own settings. Shipping it would overwrite them on an upgrade, and
-# the server uses defaults without it. Server 3.0.3 and older still include it.
-LEFT_OUT = {"config.ini"}
+# The user's own settings and offsets. Shipping them would overwrite them on an
+# upgrade. Server 3.0.3 and older still include them.
+LEFT_OUT = {"config.ini", "myseqserver.ini"}
 
-REQUIRED = {"myseq.exe", "myseq.server.exe", "myseqserver.ini", "offsets.ini"}
+REQUIRED = {"myseq.exe", "myseq.server.exe"}
+# The Offset Finder's patterns. Server 3.1.0 and older use the second name.
+PATTERNS = {"patterns.ini", "offsets.ini"}
 
 
 def versions_text(client_tag, server_tag):
@@ -43,6 +45,8 @@ def combine(client_zip, client_tag, server_zip, server_tag, output):
                 files[key] = (entry, source.read(entry))
 
     missing = REQUIRED - files.keys()
+    if not PATTERNS & files.keys():
+        missing.add("patterns.ini")
     if missing:
         raise ValueError(f"missing from the downloads: {', '.join(sorted(missing))}")
 
