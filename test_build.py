@@ -1,0 +1,58 @@
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import build
+
+CLIENT = {"MySEQ.exe": b"client", "cfg/Zones.ini": b"zones"}
+SERVER = {"MySEQ.server.exe": b"server", "myseqserver.ini": b"a", "offsets.ini": b"b"}
+
+
+class CombineTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def combine(self, client=CLIENT, server=SERVER, server_tag="v2.0.0"):
+        paths = []
+        for name, files in (("client.1.0.0.zip", client), ("server.2.0.0.zip", server)):
+            paths.append(self.dir / name)
+            with zipfile.ZipFile(paths[-1], "w") as z:
+                for file, data in files.items():
+                    z.writestr(file, data)
+        out = self.dir / "out" / "MySEQ.zip"
+        build.combine(paths[0], "v1.0.0", paths[1], server_tag, out)
+        with zipfile.ZipFile(out) as z:
+            return {n: z.read(n) for n in z.namelist()}
+
+    def test_everything_is_in_one_folder(self):
+        result = self.combine()
+        versions = result.pop("MySEQ/VERSIONS.txt").decode()
+        self.assertEqual(result, {f"MySEQ/{n}": d for n, d in (CLIENT | SERVER).items()})
+        self.assertIn("client v1.0.0", versions)
+        self.assertIn("server v2.0.0", versions)
+
+    def test_config_ini_is_left_out(self):
+        self.assertNotIn("MySEQ/config.ini", self.combine(server=SERVER | {"config.ini": b"x"}))
+
+    def test_same_name_in_other_case_fails(self):
+        with self.assertRaisesRegex(ValueError, "twice"):
+            self.combine(server=SERVER | {"CFG/zones.ini": b"x"})
+
+    def test_missing_program_fails(self):
+        with self.assertRaisesRegex(ValueError, "missing.*myseq.exe"):
+            self.combine(client={"cfg/Zones.ini": b"zones"})
+
+    def test_wrong_version_fails(self):
+        with self.assertRaisesRegex(ValueError, "not version"):
+            self.combine(server_tag="v2.0.1")
+
+    def test_unsafe_path_fails(self):
+        with self.assertRaisesRegex(ValueError, "unsafe"):
+            self.combine(server=SERVER | {"../evil.txt": b"x"})
+
+
+if __name__ == "__main__":
+    unittest.main()

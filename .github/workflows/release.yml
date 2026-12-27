@@ -1,0 +1,110 @@
+name: Release
+
+# Combines the latest client and server releases into one zip. Started by hand
+# for now: without "publish" it only builds the zip and attaches it to the run.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the zip as a release
+        type: boolean
+        default: false
+  # Turn on once a published release has been checked. The daily run publishes
+  # only when the client or the server has a new version.
+  # schedule:
+  #   - cron: "17 9 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CLIENT: Bishop-Software/myseqclient
+      SERVER: Bishop-Software/myseqserver
+      PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Test the build script
+        run: python3 -m unittest -v
+
+      - name: Find the latest versions
+        id: find
+        run: |
+          client=$(gh release view -R "$CLIENT" --json tagName --jq .tagName)
+          server=$(gh release view -R "$SERVER" --json tagName --jq .tagName)
+          pair="Client $client, server $server"
+          echo "$pair"
+
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].body')
+          new=true
+          if grep -qF "$pair." <<< "$releases"; then
+            new=false
+            echo "::notice::$pair is already published"
+          fi
+
+          # A second release on the same day gets -2, and so on
+          day=$(date -u +%Y-%m-%d)
+          tags=$(gh api --paginate "repos/$GH_REPO/tags" --jq '.[].name')
+          tag=$day
+          n=2
+          while grep -qxF "$tag" <<< "$tags"; do
+            tag="$day-$n"
+            n=$((n + 1))
+          done
+
+          {
+            echo "client=$client"
+            echo "server=$server"
+            echo "pair=$pair"
+            echo "new=$new"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build the zip
+        if: steps.find.outputs.new == 'true' || env.PUBLISH != 'true'
+        env:
+          CLIENT_TAG: ${{ steps.find.outputs.client }}
+          SERVER_TAG: ${{ steps.find.outputs.server }}
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          gh release download "$CLIENT_TAG" -R "$CLIENT" -p 'myseq.client.*.zip' -D in
+          gh release download "$SERVER_TAG" -R "$SERVER" -p 'myseq.server.*.zip' -D in
+          python3 build.py "in/myseq.client.${CLIENT_TAG#v}.zip" "$CLIENT_TAG" \
+            "in/myseq.server.${SERVER_TAG#v}.zip" "$SERVER_TAG" "out/MySEQ-$TAG.zip"
+
+      - name: Attach the zip to this run
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MySEQ-test-build
+          path: out/*.zip
+          retention-days: 7
+
+      - name: Publish
+        if: steps.find.outputs.new == 'true' && env.PUBLISH == 'true'
+        env:
+          CLIENT_TAG: ${{ steps.find.outputs.client }}
+          SERVER_TAG: ${{ steps.find.outputs.server }}
+          PAIR: ${{ steps.find.outputs.pair }}
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          # The first line is how later runs see that this pair is published
+          cat > notes.md <<EOF
+          $PAIR.
+
+          - [What changed in the client](https://github.com/$CLIENT/releases/tag/$CLIENT_TAG)
+          - [What changed in the server](https://github.com/$SERVER/releases/tag/$SERVER_TAG)
+
+          Before upgrading, read [Upgrade](https://github.com/$GH_REPO#upgrade).
+          EOF
+          gh release create "$TAG" "out/MySEQ-$TAG.zip" --target "$GITHUB_SHA" --title "MySEQ $TAG" --notes-file notes.md
