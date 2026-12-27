@@ -167,19 +167,20 @@ begin
         Result := True;
 end;
 
-function HasVCIn(RootKey: Integer): Boolean;
-var
-  Installed, Minor: Cardinal;
-  Key: String;
-begin
-  Key := 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64';
-  Result := RegQueryDWordValue(RootKey, Key, 'Installed', Installed) and (Installed = 1) and
-    RegQueryDWordValue(RootKey, Key, 'Minor', Minor) and (Minor >= {#VCMinor});
-end;
-
+{ Checks the files that the server loads. The registry can still list a runtime
+  whose files are gone. }
 function HasVC: Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  Version: Int64;
 begin
-  Result := HasVCIn(HKLM64) or HasVCIn(HKLM32);
+  Result := True;
+  Names := ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if not GetPackedVersion(ExpandConstant('{sys}\') + Names[I], Version) or
+      (ComparePackedVersion(Version, PackVersionComponents(14, {#VCMinor}, 0, 0)) < 0) then
+      Result := False;
 end;
 
 function InstallPrerequisite(FileName, Name: String; var NeedsRestart: Boolean): String;

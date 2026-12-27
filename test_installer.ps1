@@ -42,6 +42,13 @@ if ($RemovePrerequisites) {
             $code = (Start-Process msiexec "/x $($_.PSChildName) /qn /norestart IGNOREDEPENDENCIES=ALL" -Wait -PassThru).ExitCode
             Write-Host "removed $($_.DisplayName): $code"
         }
+    # Shows why, if the installer does not see that Visual C++ is gone
+    Get-ChildItem "$env:windir\System32\*" -Include 'msvcp140.dll', 'vcruntime140*.dll' |
+        ForEach-Object { Write-Host "still there: $($_.Name) $($_.VersionInfo.FileVersion)" }
+    foreach ($key in 'SOFTWARE', 'SOFTWARE\WOW6432Node') {
+        $vc = Get-ItemProperty "HKLM:\$key\Microsoft\VisualStudio\14.0\VC\Runtimes\X64" -ErrorAction Ignore
+        Write-Host "$key lists Visual C++: $($vc.Version)"
+    }
 }
 
 Install-MySEQ 'install'
