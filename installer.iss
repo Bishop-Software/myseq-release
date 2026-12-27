@@ -193,7 +193,7 @@ begin
     Result := Name + ' could not be started: ' + SysErrorMessage(Code)
   else if (Code = 3010) or (Code = 1641) then
     NeedsRestart := True
-  { 1638: a newer version is already installed }
+  { 1638: another version is already installed. PrepareToInstall checks if it will do. }
   else if (Code <> 0) and (Code <> 1638) then
     Result := Format('%s could not be installed (error %d).', [Name, Code]);
   Log(Format('%s: exit code %d', [Name, Code]));
@@ -244,6 +244,8 @@ begin
     finally
       ProgressPage.Hide;
     end;
+    if (Result = '') and not NeedsRestart and not (HasDotNet and HasVC) then
+      Result := 'Something that MySEQ needs is still missing after installing it.';
     { With an empty result, Setup goes on and offers the restart at the end }
     if (Result = '') and NeedsRestart then begin
       RestartAtEnd := True;

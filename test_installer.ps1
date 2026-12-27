@@ -35,9 +35,16 @@ $code = Invoke-Setup $Setup "/DIR=`"$bad`""
 Assert-That ($code -ne 0 -and -not (Test-Path $bad)) 'Program Files is refused'
 
 if ($RemovePrerequisites) {
+    $installed = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+        Where-Object { $_.PSObject.Properties['DisplayName'] }
+    # The Visual C++ setup refuses to run while it is listed as installed
+    $installed | Where-Object { $_.DisplayName -match 'Visual C\+\+ .*Redistributable \(x64\) - 14\.' -and $_.PSObject.Properties['BundleCachePath'] } |
+        ForEach-Object {
+            $code = (Start-Process $_.BundleCachePath '/uninstall /quiet /norestart -burn.ignoredependencies=ALL' -Wait -PassThru).ExitCode
+            Write-Host "removed $($_.DisplayName): $code"
+        }
     $names = 'Windows Desktop Runtime - 11\.', 'Visual C\+\+ .*X64 (Minimum|Additional) Runtime - 14\.'
-    Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-        Where-Object { $_.PSObject.Properties['WindowsInstaller'] -and $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -match ($names -join '|') } |
+    $installed | Where-Object { $_.PSObject.Properties['WindowsInstaller'] -and $_.DisplayName -match ($names -join '|') } |
         ForEach-Object {
             $code = (Start-Process msiexec "/x $($_.PSChildName) /qn /norestart IGNOREDEPENDENCIES=ALL" -Wait -PassThru).ExitCode
             Write-Host "removed $($_.DisplayName): $code"
