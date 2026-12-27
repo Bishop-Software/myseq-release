@@ -1,0 +1,269 @@
+; The setup wizard. Build it with build_installer.py, which sets these:
+;   Version    the release tag, such as 2026-12-26
+;   Source     the extracted MySEQ folder from the zip
+;   VCMinor    the oldest Visual C++ 14.x runtime that the server can use
+; TestBuild makes a separate app that installs without administrator rights.
+#if !defined(Version) || !defined(Source) || !defined(VCMinor)
+  #error Use build_installer.py to build the installer
+#endif
+
+#ifdef TestBuild
+  #define AppName "MySEQ installer test"
+#else
+  #define AppName "MySEQ"
+#endif
+
+[Setup]
+#ifdef TestBuild
+AppId=MySEQ-installer-test
+PrivilegesRequired=lowest
+#else
+AppId={{6F0B6A52-3C1D-4E0B-9C55-7D1E6B0C4A11}
+PrivilegesRequired=admin
+#endif
+AppName={#AppName}
+AppVersion={#Version}
+AppVerName={#AppName} {#Version}
+AppPublisher=Bishop Software
+AppPublisherURL=https://github.com/Bishop-Software/myseq-release
+; Both programs save their settings next to the exe, so not Program Files
+DefaultDirName={sd}\MySEQ
+DisableDirPage=no
+; Installing over a folder from the zip is fine
+DirExistsWarning=no
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+UninstallDisplayIcon={app}\MySEQ.exe
+OutputBaseFilename=MySEQ-Setup-{#Version}
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+WizardStyle=modern
+; Closing the server's window only hides it, so it has to be forced
+CloseApplications=force
+RestartApplications=no
+
+[Tasks]
+Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+
+[Dirs]
+#ifdef TestBuild
+Name: "{app}"
+#else
+Name: "{app}"; Permissions: users-modify
+#endif
+
+[Files]
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "\myseqserver.ini,\offsets.ini,\cfg,\maps"; Flags: ignoreversion recursesubdirs
+; The Offset Finder writes to this file, so never replace it
+Source: "{#Source}\myseqserver.ini"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
+; New patterns have to reach everyone, but keep a copy of an edited file
+Source: "{#Source}\offsets.ini"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: BackUpIfEdited; AfterInstall: RememberFile
+; Replaced only if the user has not edited them
+Source: "{#Source}\cfg\*"; DestDir: "{app}\cfg"; Flags: ignoreversion recursesubdirs uninsneveruninstall; Check: NotEdited; AfterInstall: RememberFile
+Source: "{#Source}\maps\*"; DestDir: "{app}\maps"; Flags: ignoreversion recursesubdirs uninsneveruninstall; Check: NotEdited; AfterInstall: RememberFile
+
+[Icons]
+Name: "{group}\MySEQ"; Filename: "{app}\MySEQ.exe"
+Name: "{group}\MySEQ server"; Filename: "{app}\MySEQ.server.exe"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\MySEQ.exe"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName} server"; Filename: "{app}\MySEQ.server.exe"; Tasks: desktopicon
+
+[Run]
+; shellexec lets Windows ask for the administrator rights that the server needs
+Filename: "{app}\MySEQ.server.exe"; Description: "Start the MySEQ server"; Flags: postinstall nowait skipifsilent shellexec unchecked
+Filename: "{app}\MySEQ.exe"; Description: "Start MySEQ"; Flags: postinstall nowait skipifsilent unchecked
+
+[Code]
+const
+  DotNetUrl = 'https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe';
+  VCUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
+  DotNetName = '.NET 11 Desktop Runtime (x64)';
+  VCName = 'Visual C++ Redistributable (x64)';
+
+var
+  DownloadPage: TDownloadWizardPage;
+  ProgressPage: TOutputProgressWizardPage;
+  RestartAtEnd: Boolean;
+
+{ --- Files the user may have edited ---
+  installed.ini holds the hash of each file as it was installed. A file with
+  another hash, or without one, has been edited or came from the zip. }
+
+function RecordFile: String;
+begin
+  Result := ExpandConstant('{app}\installed.ini');
+end;
+
+function CurrentFile: String;
+begin
+  Result := ExpandConstant(CurrentFileName);
+end;
+
+function RecordKey: String;
+begin
+  Result := Copy(CurrentFile, Length(AddBackslash(ExpandConstant('{app}'))) + 1, MaxInt);
+end;
+
+function NotEdited: Boolean;
+begin
+  Result := not FileExists(CurrentFile) or
+    (GetSHA256OfFile(CurrentFile) = GetIniString('SHA256', RecordKey, '', RecordFile));
+end;
+
+procedure BackUpIfEdited;
+begin
+  if not NotEdited then
+    if not CopyFile(CurrentFile, CurrentFile + '.bak', False) then
+      RaiseException('Could not back up ' + CurrentFile);
+end;
+
+procedure RememberFile;
+begin
+  SetIniString('SHA256', RecordKey, GetSHA256OfFile(CurrentFile), RecordFile);
+end;
+
+{ --- Prerequisites --- }
+
+function HasDotNet: Boolean;
+var
+  Versions: TArrayOfString;
+  I: Integer;
+begin
+  Result := False;
+  if RegGetValueNames(HKLM32, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App', Versions) then
+    for I := 0 to GetArrayLength(Versions) - 1 do
+      { A preview, such as 11.0.0-preview.1, is older than the release }
+      if (Pos('11.', Versions[I]) = 1) and (Pos('-', Versions[I]) = 0) then
+        Result := True;
+end;
+
+function HasVCIn(RootKey: Integer): Boolean;
+var
+  Installed, Minor: Cardinal;
+  Key: String;
+begin
+  Key := 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64';
+  Result := RegQueryDWordValue(RootKey, Key, 'Installed', Installed) and (Installed = 1) and
+    RegQueryDWordValue(RootKey, Key, 'Minor', Minor) and (Minor >= {#VCMinor});
+end;
+
+function HasVC: Boolean;
+begin
+  Result := HasVCIn(HKLM64) or HasVCIn(HKLM32);
+end;
+
+function InstallPrerequisite(FileName, Name: String; var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  ProgressPage.SetText('Installing ' + Name + '...', 'This can take a few minutes.');
+  if not Exec(ExpandConstant('{tmp}\') + FileName, '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code) then
+    Result := Name + ' could not be started: ' + SysErrorMessage(Code)
+  else if (Code = 3010) or (Code = 1641) then
+    NeedsRestart := True
+  { 1638: a newer version is already installed }
+  else if (Code <> 0) and (Code <> 1638) then
+    Result := Format('%s could not be installed (error %d).', [Name, Code]);
+  Log(Format('%s: exit code %d', [Name, Code]));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  NeedDotNet, NeedVC: Boolean;
+begin
+  Result := '';
+  NeedDotNet := not HasDotNet;
+  NeedVC := not HasVC;
+  Log(Format('Prerequisites needed: .NET %d, Visual C++ %d', [Ord(NeedDotNet), Ord(NeedVC)]));
+  if not (NeedDotNet or NeedVC) then
+    Exit;
+
+  DownloadPage.Clear;
+  if NeedDotNet then
+    DownloadPage.Add(DotNetUrl, 'dotnet.exe', '');
+  if NeedVC then
+    DownloadPage.Add(VCUrl, 'vc_redist.exe', '');
+  DownloadPage.Show;
+  try
+    try
+      DownloadPage.Download;
+    except
+      if DownloadPage.AbortedByUser then
+        Result := 'The download was stopped.'
+      else
+        Result := 'The download failed: ' + GetExceptionMessage;
+    end;
+  finally
+    DownloadPage.Hide;
+  end;
+
+  if Result = '' then begin
+    ProgressPage.Show;
+    try
+      if NeedDotNet then
+        Result := InstallPrerequisite('dotnet.exe', DotNetName, NeedsRestart);
+      if (Result = '') and NeedVC then
+        Result := InstallPrerequisite('vc_redist.exe', VCName, NeedsRestart);
+    finally
+      ProgressPage.Hide;
+    end;
+    { With an empty result, Setup goes on and offers the restart at the end }
+    if (Result = '') and NeedsRestart then begin
+      RestartAtEnd := True;
+      NeedsRestart := False;
+    end;
+  end;
+
+  if Result <> '' then begin
+    Result := Result + #13#10#13#10 + 'You can also install what is missing yourself and run Setup again:';
+    if NeedDotNet then
+      Result := Result + #13#10 + DotNetName + ': ' + DotNetUrl;
+    if NeedVC then
+      Result := Result + #13#10 + VCName + ': ' + VCUrl;
+  end;
+end;
+
+function NeedRestart: Boolean;
+begin
+  Result := RestartAtEnd;
+end;
+
+{ --- Wizard --- }
+
+procedure InitializeWizard;
+begin
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading what MySEQ needs from Microsoft.', nil);
+  ProgressPage := CreateOutputProgressPage(SetupMessage(msgWizardPreparing), 'Installing what MySEQ needs.');
+end;
+
+function IsIn(Dir, Parent: String): Boolean;
+begin
+  Result := Pos(Lowercase(AddBackslash(Parent)), Lowercase(AddBackslash(Dir))) = 1;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and
+    (IsIn(WizardDirValue, ExpandConstant('{commonpf32}')) or IsIn(WizardDirValue, ExpandConstant('{commonpf64}'))) then begin
+    SuppressibleMsgBox('MySEQ saves its settings in its own folder, which does not work in Program Files. Choose another folder, such as ' +
+      ExpandConstant('{sd}\MySEQ') + '.', mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := MemoDirInfo;
+  if MemoTasksInfo <> '' then
+    Result := Result + NewLine + NewLine + MemoTasksInfo;
+  if not (HasDotNet and HasVC) then begin
+    Result := Result + NewLine + NewLine + 'Download from Microsoft and install:';
+    if not HasDotNet then
+      Result := Result + NewLine + Space + DotNetName;
+    if not HasVC then
+      Result := Result + NewLine + Space + VCName;
+  end;
+end;

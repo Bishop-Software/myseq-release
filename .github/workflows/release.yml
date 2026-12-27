@@ -1,12 +1,12 @@
 name: Release
 
-# Combines the latest client and server releases into one zip. Started by hand
-# for now: without "publish" it only builds the zip and attaches it to the run.
+# Combines the latest client and server releases into one zip and an installer.
+# Started by hand for now: without "publish" it only attaches them to the run.
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the zip as a release
+        description: Publish the zip and the installer as a release
         type: boolean
         default: false
   # Turn on once a published release has been checked. The daily run publishes
@@ -15,21 +15,28 @@ on:
   #   - cron: "17 9 * * *"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  CLIENT: Bishop-Software/myseqclient
+  SERVER: Bishop-Software/myseqserver
+  PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+
 jobs:
-  release:
+  zip:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      CLIENT: Bishop-Software/myseqclient
-      SERVER: Bishop-Software/myseqserver
-      PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+    outputs:
+      client: ${{ steps.find.outputs.client }}
+      server: ${{ steps.find.outputs.server }}
+      pair: ${{ steps.find.outputs.pair }}
+      tag: ${{ steps.find.outputs.tag }}
+      build: ${{ steps.find.outputs.new == 'true' || env.PUBLISH != 'true' }}
 
     steps:
       - uses: actions/checkout@v5
@@ -83,20 +90,63 @@ jobs:
             "in/myseq.server.${SERVER_TAG#v}.zip" "$SERVER_TAG" "out/MySEQ-$TAG.zip"
 
       - name: Attach the zip to this run
-        if: env.PUBLISH != 'true'
+        if: steps.find.outputs.new == 'true' || env.PUBLISH != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: MySEQ-test-build
+          name: MySEQ-zip
           path: out/*.zip
           retention-days: 7
 
+  installer:
+    needs: zip
+    if: needs.zip.outputs.build == 'true'
+    # This image has Inno Setup
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TAG: ${{ needs.zip.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: MySEQ-zip
+          path: out
+
+      - name: Build the installer
+        run: python build_installer.py "out/MySEQ-$env:TAG.zip" $env:TAG out
+
+      - name: Test the installer
+        run: ./test_installer.ps1 "$PWD\out\MySEQ-Setup-$env:TAG.exe" "$env:RUNNER_TEMP\MySEQ"
+
+      - name: Attach the installer to this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: MySEQ-installer
+          path: out/*.exe
+          retention-days: 7
+
+  publish:
+    needs: [zip, installer]
+    if: github.event_name == 'schedule' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
       - name: Publish
-        if: steps.find.outputs.new == 'true' && env.PUBLISH == 'true'
         env:
-          CLIENT_TAG: ${{ steps.find.outputs.client }}
-          SERVER_TAG: ${{ steps.find.outputs.server }}
-          PAIR: ${{ steps.find.outputs.pair }}
-          TAG: ${{ steps.find.outputs.tag }}
+          CLIENT_TAG: ${{ needs.zip.outputs.client }}
+          SERVER_TAG: ${{ needs.zip.outputs.server }}
+          PAIR: ${{ needs.zip.outputs.pair }}
+          TAG: ${{ needs.zip.outputs.tag }}
         run: |
           # The first line is how later runs see that this pair is published
           cat > notes.md <<EOF
@@ -107,4 +157,4 @@ jobs:
 
           Before upgrading, read [Upgrade](https://github.com/$GH_REPO#upgrade).
           EOF
-          gh release create "$TAG" "out/MySEQ-$TAG.zip" --target "$GITHUB_SHA" --title "MySEQ $TAG" --notes-file notes.md
+          gh release create "$TAG" "out/MySEQ-Setup-$TAG.exe" "out/MySEQ-$TAG.zip" --target "$GITHUB_SHA" --title "MySEQ $TAG" --notes-file notes.md
