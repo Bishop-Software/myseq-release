@@ -44,7 +44,9 @@ Uninstalling leaves your settings, `myseqserver.ini`, `cfg` and `maps` in the fo
 
 ## Make a release
 
-Run the **Release** workflow from the Actions tab. Without **publish** it only builds the zip and the installer, tests the installer and attaches both to the run. With **publish** it creates a release, unless the same client and server versions are already published.
+Changes go to `main` through a pull request, which builds the zip and tests the installer. Merging does not publish anything.
+
+To publish, run the **Release** workflow on `main` from the Actions tab. Without **publish** it only builds the zip and the installer, tests the installer and attaches both to the run. With **publish** it creates a release, unless the same client and server versions are already published.
 
 To build the zip yourself, download both release zips and run:
 

@@ -1,8 +1,11 @@
 name: Release
 
 # Combines the latest client and server releases into one zip and an installer.
-# Started by hand for now: without "publish" it only attaches them to the run.
+# Pull requests and runs without "publish" only attach them to the run. Only
+# main can publish, and for now a release is started by hand.
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -18,7 +21,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
+  # A new push replaces the check of the old one. Never stop a release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GH_TOKEN: ${{ github.token }}
@@ -39,6 +44,12 @@ jobs:
       build: ${{ steps.find.outputs.new == 'true' || env.PUBLISH != 'true' }}
 
     steps:
+      - name: Only main can publish
+        if: env.PUBLISH == 'true' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Choose main to publish, or run this without publish"
+          exit 1
+
       - uses: actions/checkout@v7
 
       - name: Test the build script
@@ -129,7 +140,7 @@ jobs:
 
   publish:
     needs: [zip, installer]
-    if: github.event_name == 'schedule' || inputs.publish
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
