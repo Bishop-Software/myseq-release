@@ -4,6 +4,7 @@ Usage: build_installer.py MYSEQ_ZIP VERSION OUTPUT_FOLDER [--test]
 
 --test builds a separate app, so a test does not touch a real installation.
 """
+import re
 import shutil
 import struct
 import subprocess
@@ -43,6 +44,7 @@ def main(myseq_zip, version, output, *options):
                 f"/DSource={source}",
                 f"/DVCMinor={minor}",
                 f"/O{Path(output).resolve()}",
+                *([f"/DFileVersion={version.replace('-', '.')}"] if re.fullmatch(r"\d+(-\d+){2,3}", version) else []),
                 *(["/DTestBuild"] if "--test" in options else []),
                 str(Path(__file__).with_name("installer.iss")),
             ],
