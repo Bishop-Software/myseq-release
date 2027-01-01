@@ -2,6 +2,7 @@
 
 Usage: build.py CLIENT_ZIP CLIENT_TAG SERVER_ZIP SERVER_TAG OUTPUT_ZIP
 """
+import re
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -10,11 +11,16 @@ FOLDER = "MySEQ"
 CLIENT_REPO = "https://github.com/Bishop-Software/myseqclient"
 SERVER_REPO = "https://github.com/Bishop-Software/myseqserver"
 
-# The user's own settings. Shipping it would overwrite them on an upgrade, and
-# the server uses defaults without it. Server 3.0.3 and older still include it.
-LEFT_OUT = {"config.ini"}
+# The user's own settings and offsets. Shipping them would overwrite them on an
+# upgrade. Server 3.0.3 and older still include them.
+LEFT_OUT = {"config.ini", "myseqserver.ini"}
 
-REQUIRED = {"myseq.exe", "myseq.server.exe", "myseqserver.ini", "offsets.ini"}
+# Each file with the name it had up to client 3.0.0 and server 3.1.0
+REQUIRED = {
+    "client.exe": "myseq.exe",
+    "server.exe": "myseq.server.exe",
+    "patterns.ini": "offsets.ini",  # what the server's Offset Finder searches for
+}
 
 
 def versions_text(client_tag, server_tag):
@@ -23,6 +29,11 @@ def versions_text(client_tag, server_tag):
         f"MySEQ server {server_tag}\r\n{SERVER_REPO}/releases/tag/{server_tag}\r\n\r\n"
         "The source code of each version is on the same page.\r\n"
     )
+
+
+def license_words(data):
+    """The text without the differences between copies: line breaks and web addresses."""
+    return re.sub(rb"<https?://[^>]*>", b"", data).split()
 
 
 def combine(client_zip, client_tag, server_zip, server_tag, output):
@@ -42,9 +53,14 @@ def combine(client_zip, client_tag, server_zip, server_tag, output):
                     raise ValueError(f"file name appears twice: {entry.filename}")
                 files[key] = (entry, source.read(entry))
 
-    missing = REQUIRED - files.keys()
+    # Both programs come with the GPL: LICENSE.txt (client) and LICENSE (server)
+    if {"license", "license.txt"} <= files.keys():
+        if license_words(files["license"][1]) == license_words(files["license.txt"][1]):
+            del files["license"]
+
+    missing = [new for new, old in REQUIRED.items() if new not in files and old not in files]
     if missing:
-        raise ValueError(f"missing from the downloads: {', '.join(sorted(missing))}")
+        raise ValueError(f"missing from the downloads: {', '.join(missing)}")
 
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
