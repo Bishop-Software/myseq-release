@@ -2,7 +2,6 @@
 ;   Version    the release tag, such as 2026-12-26
 ;   Source     the extracted MySEQ folder from the zip
 ;   VCMinor    the oldest Visual C++ 14.x runtime that the server can use
-; FileVersion is optional: the version as numbers, such as 2026.12.26.
 ; TestBuild makes a separate app, so a test does not touch a real installation.
 #if !defined(Version) || !defined(Source) || !defined(VCMinor)
   #error Use build_installer.py to build the installer
@@ -51,6 +50,7 @@ AppPublisherURL=https://github.com/Bishop-Software/myseq-release
 ; The server saves myseqserver.ini next to the exe, so the folder has to be
 ; writable. Not {userappdata}\MySEQ: the client keeps its own config.ini there.
 DefaultDirName={localappdata}\Programs\{#AppName}
+; Only the prerequisites need administrator rights, and they ask for them
 PrivilegesRequired=lowest
 DisableDirPage=no
 ; Installing over a folder from the zip is fine
@@ -106,6 +106,11 @@ const
   VCUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
   DotNetName = '.NET 11 Desktop Runtime (x64)';
   VCName = 'Visual C++ Redistributable (x64)';
+
+var
+  DownloadPage: TDownloadWizardPage;
+  ProgressPage: TOutputProgressWizardPage;
+  RestartAtEnd: Boolean;
 
 { --- Files the user may have edited ---
   installed.ini holds the hash of each file as it was installed. A file with
@@ -180,9 +185,7 @@ begin
   Result := ServerIsClosed;
 end;
 
-{ --- Prerequisites ---
-  The user installs these. Virus scanners, Microsoft's included, took Setup for
-  malware when it downloaded and installed them itself. }
+{ --- Prerequisites --- }
 
 function HasDotNet: Boolean;
 var
@@ -212,60 +215,98 @@ begin
       Result := False;
 end;
 
-function MissingNames(Prefix: String): String;
-begin
-  Result := '';
-  if not HasDotNet then
-    Result := Result + Prefix + DotNetName;
-  if not HasVC then
-    Result := Result + Prefix + VCName;
-end;
-
-procedure OpenDownloads;
+function InstallPrerequisite(FileName, Name: String; var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
-  if not HasDotNet then
-    if not ShellExec('open', DotNetUrl, '', '', SW_SHOWNORMAL, ewNoWait, Code) then
-      Log('Could not open ' + DotNetUrl + ': ' + SysErrorMessage(Code));
-  if not HasVC then
-    if not ShellExec('open', VCUrl, '', '', SW_SHOWNORMAL, ewNoWait, Code) then
-      Log('Could not open ' + VCUrl + ': ' + SysErrorMessage(Code));
-end;
-
-{ Asks until everything is installed or the user cancels }
-function HasPrerequisites: Boolean;
-var
-  Answer: Integer;
-begin
-  Answer := IDNO;
-  while (Answer <> IDCANCEL) and not (HasDotNet and HasVC) do begin
-    Answer := SuppressibleTaskDialogMsgBox('MySEQ needs something that is not installed',
-      'Missing or too old:' + MissingNames(#13#10 + '- ') + #13#10#13#10 +
-      'Download it from Microsoft, install it, then choose Retry. If this message comes back, restart Windows and run Setup again.',
-      mbInformation, MB_YESNOCANCEL, ['&Download from Microsoft', '&Retry'], 0, IDCANCEL);
-    if Answer = IDYES then
-      OpenDownloads;
-  end;
-  Result := HasDotNet and HasVC;
+  Result := '';
+  ProgressPage.SetText('Installing ' + Name + '...', 'This can take a few minutes.');
+  { runas makes Windows ask for administrator rights }
+  if not ShellExec('runas', ExpandConstant('{tmp}\') + FileName, '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code) then
+    Result := Name + ' could not be started: ' + SysErrorMessage(Code)
+  else if (Code = 3010) or (Code = 1641) then
+    NeedsRestart := True
+  { 1638: another version is already installed. PrepareToInstall checks if it will do. }
+  else if (Code <> 0) and (Code <> 1638) then
+    Result := Format('%s could not be installed (error %d).', [Name, Code]);
+  Log(Format('%s: exit code %d', [Name, Code]));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  NeedDotNet, NeedVC: Boolean;
 begin
   Result := '';
-  Log(Format('Prerequisites needed: .NET %d, Visual C++ %d', [Ord(not HasDotNet), Ord(not HasVC)]));
-  if not ServerIsClosed then
-    Result := 'The MySEQ server is still running.'
-  else if not HasPrerequisites then begin
-    Result := 'Install this first, then run Setup again:';
-    if not HasDotNet then
+  if not ServerIsClosed then begin
+    Result := 'The MySEQ server is still running.';
+    Exit;
+  end;
+
+  NeedDotNet := not HasDotNet;
+  NeedVC := not HasVC;
+  Log(Format('Prerequisites needed: .NET %d, Visual C++ %d', [Ord(NeedDotNet), Ord(NeedVC)]));
+  if not (NeedDotNet or NeedVC) then
+    Exit;
+
+  DownloadPage.Clear;
+  if NeedDotNet then
+    DownloadPage.Add(DotNetUrl, 'dotnet.exe', '');
+  if NeedVC then
+    DownloadPage.Add(VCUrl, 'vc_redist.exe', '');
+  DownloadPage.Show;
+  try
+    try
+      DownloadPage.Download;
+    except
+      if DownloadPage.AbortedByUser then
+        Result := 'The download was stopped.'
+      else
+        Result := 'The download failed: ' + GetExceptionMessage;
+    end;
+  finally
+    DownloadPage.Hide;
+  end;
+
+  if Result = '' then begin
+    ProgressPage.Show;
+    try
+      if NeedDotNet then
+        Result := InstallPrerequisite('dotnet.exe', DotNetName, NeedsRestart);
+      if (Result = '') and NeedVC then
+        Result := InstallPrerequisite('vc_redist.exe', VCName, NeedsRestart);
+    finally
+      ProgressPage.Hide;
+    end;
+    if (Result = '') and not NeedsRestart and not (HasDotNet and HasVC) then
+      Result := 'Something that MySEQ needs is still missing after installing it.';
+    { With an empty result, Setup goes on and offers the restart at the end }
+    if (Result = '') and NeedsRestart then begin
+      RestartAtEnd := True;
+      NeedsRestart := False;
+    end;
+  end;
+
+  if Result <> '' then begin
+    Result := Result + #13#10#13#10 + 'You can also install what is missing yourself and run Setup again:';
+    if NeedDotNet then
       Result := Result + #13#10 + DotNetName + ': ' + DotNetUrl;
-    if not HasVC then
+    if NeedVC then
       Result := Result + #13#10 + VCName + ': ' + VCUrl;
   end;
 end;
 
+function NeedRestart: Boolean;
+begin
+  Result := RestartAtEnd;
+end;
+
 { --- Wizard --- }
+
+procedure InitializeWizard;
+begin
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading what MySEQ needs from Microsoft.', nil);
+  ProgressPage := CreateOutputProgressPage(SetupMessage(msgWizardPreparing), 'Installing what MySEQ needs.');
+end;
 
 function IsIn(Dir, Parent: String): Boolean;
 begin
@@ -288,6 +329,11 @@ begin
   Result := MemoDirInfo;
   if MemoTasksInfo <> '' then
     Result := Result + NewLine + NewLine + MemoTasksInfo;
-  if not (HasDotNet and HasVC) then
-    Result := Result + NewLine + NewLine + 'Needed first, from Microsoft:' + MissingNames(NewLine + Space);
+  if not (HasDotNet and HasVC) then begin
+    Result := Result + NewLine + NewLine + 'Download from Microsoft and install:';
+    if not HasDotNet then
+      Result := Result + NewLine + Space + DotNetName;
+    if not HasVC then
+      Result := Result + NewLine + Space + VCName;
+  end;
 end;

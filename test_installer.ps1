@@ -2,7 +2,7 @@
 # happens to the user's files.
 # Usage: test_installer.ps1 <setup exe> <empty folder to install to>
 # -RemovePrerequisites first uninstalls .NET 11 and Visual C++ from the whole
-# computer, to test that the installer asks for them. Only for a build machine.
+# computer, to test that the installer puts them back. Only for a build machine.
 param(
     [Parameter(Mandatory)] [string] $Setup,
     [Parameter(Mandatory)] [string] $Folder,
@@ -54,26 +54,17 @@ if ($RemovePrerequisites) {
         $path = "$env:windir\System32\$dll"
         if (Test-Path $path) { Rename-Item $path "$dll.removed" }
     }
-
-    $code = Invoke-Setup $Setup "/DIR=`"$Folder`"", "/LOG=`"$Folder.missing.log`""
-    Assert-That ($code -ne 0 -and -not (Test-Path $Folder)) 'Setup stops without the prerequisites'
-    Assert-That ([bool] ((Get-Content "$Folder.missing.log") -match 'Prerequisites needed: \.NET 1, Visual C\+\+ 1')) 'both prerequisites were missing'
-
-    # Install them as a user would, from the links that Setup opens
-    $links = [regex]::Matches((Get-Content -Raw "$PSScriptRoot\installer.iss"), "Url = '(https://aka\.ms/[^']+)'") | ForEach-Object { $_.Groups[1].Value }
-    Assert-That (@($links).Count -eq 2) 'Setup has two download links'
-    $ProgressPreference = 'SilentlyContinue'
-    foreach ($link in $links) {
-        $file = "$Folder.$(Split-Path $link -Leaf)"
-        Invoke-WebRequest $link -OutFile $file -UseBasicParsing
-        $signature = Get-AuthenticodeSignature $file
-        Assert-That ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'O=Microsoft Corporation') "$link is from Microsoft"
-        $code = (Start-Process $file '/install /quiet /norestart' -Wait -PassThru).ExitCode
-        Assert-That ($code -in 0, 3010) "$link installs"
-    }
 }
 
 Install-MySEQ 'install'
+if ($RemovePrerequisites) {
+    $log = Get-Content "$Folder.install.log"
+    $log | Select-String 'Prerequisites needed|exit code' | Out-Host
+    Assert-That ([bool] ($log -match 'Prerequisites needed: \.NET 1, Visual C\+\+ 1')) 'both prerequisites were missing'
+    foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+        Assert-That (Test-Path "$env:windir\System32\$dll") "$dll is installed"
+    }
+}
 # The second names are those up to client 3.0.0 and server 3.1.0
 function Get-Name([string] $New, [string] $Old) { if (Test-Path (Join-Path $Folder $New)) { $New } else { $Old } }
 $clientExe = Get-Name 'client.exe' 'MySEQ.exe'
@@ -90,10 +81,12 @@ $admin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdent
 if ($admin) {
     $dotnet = Get-ChildItem "$env:ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.App" -Filter '11.*' -ErrorAction Ignore
     Assert-That ([bool] $dotnet) '.NET 11 Desktop Runtime is there'
-    # The upgrade has to close a running server
+    # The upgrade has to close a running server and client
     $server = Start-Process (Join-Path $Folder $serverExe) -PassThru
+    $client = Start-Process (Join-Path $Folder $clientExe) -PassThru
     Start-Sleep 5
     Assert-That (-not $server.HasExited) 'the server starts'
+    Assert-That (-not $client.HasExited) 'the client starts'
 }
 
 # Without them, Setup cannot close the server, so it has to stop. An exe that is
@@ -126,7 +119,10 @@ foreach ($file in $oldExes) {
     Assert-That (-not (Test-Path (Join-Path $Folder $file))) "the old $file is removed"
 }
 Assert-That ([bool] ((Get-Content "$Folder.upgrade.log") -match 'Prerequisites needed: \.NET 0, Visual C\+\+ 0')) 'the prerequisites are found'
-if ($admin) { Assert-That $server.HasExited 'the upgrade closes the server' }
+if ($admin) {
+    Assert-That $server.HasExited 'the upgrade closes the server'
+    Assert-That $client.HasExited 'the upgrade closes the client'
+}
 foreach ($file in 'myseqserver.ini', 'cfg\Zones.ini', 'config.ini', "$patterns.bak") {
     Assert-That ((Get-Text $file).Trim() -eq 'edited') "$file has the user's text"
 }

@@ -12,7 +12,7 @@ This repository only combines their latest releases. The source code, documentat
 You need 64-bit Windows 10 or 11.
 
 1. Download `MySEQ-Setup-<date>.exe` from [Releases](https://github.com/Bishop-Software/myseq-release/releases) and run it. It is not signed, so Windows may warn about it: choose **More info > Run anyway**.
-2. Follow the wizard. If the .NET 11 Desktop Runtime or the Visual C++ Redistributable is missing, the wizard says so: choose **Download from Microsoft**, install what it downloads, then choose **Retry**.
+2. Follow the wizard. If the .NET 11 Desktop Runtime or the Visual C++ Redistributable is missing, it downloads and installs it from Microsoft. Windows asks for administrator rights only for these.
 3. Start EverQuest, then start **MySEQ server** from the Start menu. It asks for administrator rights, which it needs to read the game's memory.
 4. The first time, the server opens its **Offset Finder**. Run **Scan Primary** and **Scan Secondary** to find where the game keeps its data. The client gets no game data until both are done.
 5. Start **MySEQ** and choose **File > Connect**.
