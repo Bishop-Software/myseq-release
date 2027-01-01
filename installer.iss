@@ -97,8 +97,8 @@ Name: "{autodesktop}\{#AppName} Server"; Filename: "{app}\{#Server}"; Tasks: des
 
 [Run]
 ; shellexec lets Windows ask for the administrator rights that the server needs
-Filename: "{app}\{#Server}"; Description: "Start the MySEQ server"; Flags: postinstall nowait skipifsilent shellexec unchecked
-Filename: "{app}\{#Client}"; Description: "Start MySEQ"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\{#Server}"; Description: "Start MySEQ Server"; Flags: postinstall nowait skipifsilent shellexec unchecked
+Filename: "{app}\{#Client}"; Description: "Start MySEQ Client"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]
 const
@@ -304,6 +304,9 @@ end;
 
 procedure InitializeWizard;
 begin
+  { Inno Setup does not scale this, which cuts off the checkboxes on a scaled display }
+  WizardForm.TasksList.Offset := ScaleX(4);
+  WizardForm.RunList.Offset := ScaleX(4);
   DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading what MySEQ needs from Microsoft.', nil);
   ProgressPage := CreateOutputProgressPage(SetupMessage(msgWizardPreparing), 'Installing what MySEQ needs.');
 end;
