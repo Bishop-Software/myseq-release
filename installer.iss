@@ -88,12 +88,12 @@ Type: files; Name: "{app}\{#OldServer}"
 #endif
 
 [Icons]
-Name: "{group}\MySEQ"; Filename: "{app}\{#Client}"
-Name: "{group}\MySEQ server"; Filename: "{app}\{#Server}"
+Name: "{group}\MySEQ Client"; Filename: "{app}\{#Client}"
+Name: "{group}\MySEQ Server"; Filename: "{app}\{#Server}"
 ; AppData is hidden, and users add maps and edit myseqserver.ini
 Name: "{group}\MySEQ folder"; Filename: "{app}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#Client}"; Tasks: desktopicon
-Name: "{autodesktop}\{#AppName} server"; Filename: "{app}\{#Server}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName} Client"; Filename: "{app}\{#Client}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName} Server"; Filename: "{app}\{#Server}"; Tasks: desktopicon
 
 [Run]
 ; shellexec lets Windows ask for the administrator rights that the server needs
